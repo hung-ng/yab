@@ -146,8 +146,9 @@ enum ExtensionTabAudio {
         }
     }
 
-    /// The capture over: the tap lets the tab be heard again, the track
-    /// ends in the consumer's page, the tab no longer says it is recorded.
+    /// The capture over: the tap stops sending under `id` (and lets the tab
+    /// be heard again if no other capture has it), the track ends in the
+    /// consumer's page, the tab no longer says it is recorded.
     /// `share`: false when the share goes on with another tab in it
     /// (Share.switchShown).
     static func stop(_ id: String, share: Bool = true) {
