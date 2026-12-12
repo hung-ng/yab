@@ -1,8 +1,9 @@
 // The sound of a tab an extension captures (tabCapture with audio,
-// ExtensionTabAudio.swift), taken in the page's own world, in each of its
-// frames, only once it is captured: Yab calls this body with `id` (the
-// capture) and `on`. Chrome takes a tab's sound from its output; WebKit
-// gives no app one tab's output, so it is taken where the page makes it:
+// ExtensionTabAudio.swift) or a page shares with sound, taken in the
+// page's own world, in each of its frames, only once it is captured: Yab
+// calls this body with `id` (the capture), `on` and `loud`. Chrome takes a
+// tab's sound from its output; WebKit gives no app one tab's output, so it
+// is taken where the page makes it:
 //
 // - what the page's own AudioContexts send to their destination goes
 //   through a tap of Yab's in that context instead (AudioNode.connect and
@@ -17,9 +18,11 @@
 //   address, as a MediaSource's (YouTube's) can't be told from a file's.
 //
 // While captured, the taps send what they hear to Yab and let nothing
-// through, as Chrome mutes a captured tab (the extension plays it back if
-// it wants it heard). When the capture ends, everything they took goes
-// straight to the speakers again and the taps stop: nothing of this runs
+// through, as Chrome mutes a tab an extension captures (the extension
+// plays it back if it wants it heard). A tab a page shares (`loud`) is
+// still heard, as Chrome leaves it: what the page sends goes on to the
+// speakers through the tap. When the capture ends, everything they took
+// goes straight to the speakers again and the taps stop: nothing of this runs
 // in a tab that isn't captured. A call's voices aren't muted: their
 // element plays them itself. What is heard goes as 16-bit stereo, base64,
 // to Yab's side by the share's event (share-bridge.js), and only when it
@@ -44,7 +47,7 @@ if (!tap) {
   // Calls' streams listened to: [source node].
   const streams = [];
   let own = null, next = 1;
-  tap = { id: null, on: false };
+  tap = { id: null, on: false, loud: false };
   const encode = (bytes) => {
     let text = '';
     for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
@@ -73,10 +76,17 @@ if (!tap) {
     for (const kind of ['through', 'listen']) {
       const node = context.createScriptProcessor(4096, 2, 2), from = next++;
       ours.add(node);
-      // Silent out: what it hears goes to Yab, not to the speakers.
+      // Silent out: what it hears goes to Yab, not to the speakers. A
+      // shared tab's page graph goes on to them too; calls' streams never,
+      // as their elements play them already.
+      const passes = kind === 'through';
       node.onaudioprocess = (event) => {
-        for (let c = 0; c < event.outputBuffer.numberOfChannels; c++) event.outputBuffer.getChannelData(c).fill(0);
-        if (tap.on) send(context, from, event.inputBuffer);
+        const input = event.inputBuffer, output = event.outputBuffer;
+        for (let c = 0; c < output.numberOfChannels; c++) {
+          if (passes && tap.loud) output.getChannelData(c).set(input.getChannelData(Math.min(c, input.numberOfChannels - 1)));
+          else output.getChannelData(c).fill(0);
+        }
+        if (tap.on) send(context, from, input);
       };
       found[kind] = node;
     }
@@ -178,8 +188,9 @@ if (!tap) {
   document.addEventListener('play', (event) => {
     if (event.target instanceof HTMLMediaElement) try { route(event.target); } catch (e) {}
   }, true);
-  tap.arm = (id, on) => {
+  tap.arm = (id, on, loud) => {
     tap.id = id;
+    tap.loud = on && loud;
     if (tap.on !== on) {
       for (const entry of sent) {
         try { out(entry, tap.on); into(entry, on); } catch (e) {}
@@ -204,5 +215,5 @@ if (!tap) {
   };
   Object.defineProperty(window, K, { value: tap });
 }
-tap.arm(id, !!on);
+tap.arm(id, !!on, !!loud);
 return true;
